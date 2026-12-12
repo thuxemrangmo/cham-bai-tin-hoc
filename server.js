@@ -53,9 +53,35 @@ function normalizeOutput(str) {
 
 // Hàm gọi Piston API (hỗ trợ biến môi trường PISTON_URL, thử lại & fallback endpoint)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let cachedCompilers = null;
+
+async function resolveWandboxCompiler(language) {
+  if (!cachedCompilers) {
+    const res = await fetch('https://wandbox.org/api/list.json', {
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!res.ok) throw new Error(`Wandbox list HTTP ${res.status}`);
+    cachedCompilers = await res.json();
+  }
+
+  const list = Array.isArray(cachedCompilers) ? cachedCompilers : [];
+  const isCpp = language === 'cpp';
+
+  const match = list.find((item) => {
+    const lang = String(item.language || '').toLowerCase();
+    const name = String(item.name || '').toLowerCase();
+    if (isCpp) {
+      return (lang === 'c++' || lang === 'cpp') && (name.includes('gcc') || name.includes('head'));
+    }
+    return lang.includes('python') && name.includes('cpython');
+  });
+
+  if (match?.name) return match.name;
+  return isCpp ? 'gcc-head' : 'cpython-3.13.0';
+}
 
 async function runCodeOnPiston(language, code, stdin) {
-  const compiler = language === 'cpp' ? 'gcc-head' : 'cpython-3.12.7-pp';
+  const compiler = await resolveWandboxCompiler(language);
   const payload = JSON.stringify({
     compiler,
     code,
@@ -76,7 +102,7 @@ async function runCodeOnPiston(language, code, stdin) {
 
       const rawText = await response.text();
       if (!response.ok) {
-        lastError = new Error(`Wandbox ${response.status}: ${rawText.slice(0, 200)}`);
+        lastError = new Error(`Wandbox ${response.status} (${compiler}): ${rawText.slice(0, 200)}`);
         console.error(lastError.message);
         if (response.status !== 429 && response.status < 500) break;
       } else {
@@ -97,7 +123,7 @@ async function runCodeOnPiston(language, code, stdin) {
         };
       }
     } catch (err) {
-      lastError = new Error(`Wandbox lỗi mạng: ${err.message}`);
+      lastError = new Error(`Wandbox lỗi mạng (${compiler}): ${err.message}`);
       console.error(lastError.message);
     }
 

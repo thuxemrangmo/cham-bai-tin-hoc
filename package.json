@@ -1,0 +1,12 @@
+﻿{
+  "name": "he-thong-cham-bai-lap-trinh",
+  "version": "1.0.0",
+  "description": "Web cham bai C++ va Python tu dong cho hoc sinh",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  }
+}

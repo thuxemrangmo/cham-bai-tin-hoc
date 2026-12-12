@@ -1,0 +1,135 @@
+﻿<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hệ thống Thi Lập Trình Trực Tuyến</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; margin: 0; padding: 20px; color: #222; }
+    .container { max-width: 1100px; margin: auto; display: grid; grid-template-columns: 1fr 1.3fr; gap: 20px; }
+    .card { background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    h2 { margin-top: 0; color: #1a56db; }
+    pre.desc { white-space: pre-wrap; font-family: inherit; line-height: 1.6; background: #f8fafc; padding: 15px; border-radius: 6px; border: 1px solid #e2e8f0; }
+    label { font-weight: 600; display: block; margin-top: 12px; margin-bottom: 5px; }
+    input, select, textarea { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 15px; box-sizing: border-box; }
+    textarea { font-family: 'Consolas', 'Courier New', monospace; height: 340px; background: #1e293b; color: #f8fafc; line-height: 1.5; tab-size: 4; }
+    button { margin-top: 15px; width: 100%; padding: 12px; background: #16a34a; color: white; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; }
+    button:hover { background: #15803d; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    .result-box { margin-top: 15px; padding: 15px; border-radius: 6px; display: none; }
+    .res-ok { background: #dcfce7; border: 1px solid #22c55e; color: #14532d; }
+    .res-err { background: #fee2e2; border: 1px solid #ef4444; color: #7f1d1d; }
+    @media (max-width: 800px) { .container { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h2 id="probTitle">Đang tải đề bài...</h2>
+      <p><strong>Thang điểm:</strong> <span id="maxScore">10</span> điểm (<span id="totalTests">0</span> test)</p>
+      <pre class="desc" id="probDesc"></pre>
+      <p style="font-size: 13px; color: #64748b;">* Lưu ý: Đọc dữ liệu từ bàn phím chuẩn (<code>input()</code> / <code>cin</code>) và in kết quả ra màn hình (<code>print()</code> / <code>cout</code>). Không dùng lệnh đọc/ghi file.</p>
+    </div>
+
+    <div class="card">
+      <h2>Khu vực làm bài</h2>
+      <label>Họ và tên học sinh (Ghi rõ Lớp - Họ tên):</label>
+      <input type="text" id="studentName" placeholder="Ví dụ: 10A1 - Nguyễn Văn An" required>
+
+      <label>Chọn ngôn ngữ lập trình:</label>
+      <select id="language" onchange="setTemplate()">
+        <option value="python">Python 3</option>
+        <option value="cpp">C++ (GCC)</option>
+      </select>
+
+      <label>Mã nguồn (Code):</label>
+      <textarea id="codeEditor" spellcheck="false"></textarea>
+
+      <button id="submitBtn" onclick="submitCode()">NỘP BÀI & CHẤM ĐIỂM</button>
+
+      <div id="resultBox" class="result-box"></div>
+    </div>
+  </div>
+
+  <script>
+    const templates = {
+      python: `# Viết code Python của bạn ở dưới đây\n`,
+      cpp: `#include <iostream>\nusing namespace std;\n\nint main() {\n    // Viết code C++ của bạn ở dưới đây\n    \n    return 0;\n}`
+    };
+
+    function setTemplate() {
+      const lang = document.getElementById('language').value;
+      document.getElementById('codeEditor').value = templates[lang];
+    }
+
+    // Cho phép bấm phím Tab trong khung code
+    document.getElementById('codeEditor').addEventListener('keydown', function(e) {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = this.selectionStart;
+        const end = this.selectionEnd;
+        this.value = this.value.substring(0, start) + "    " + this.value.substring(end);
+        this.selectionStart = this.selectionEnd = start + 4;
+      }
+    });
+
+    async function loadProblem() {
+      const res = await fetch('/api/problem');
+      const data = await res.json();
+      document.getElementById('probTitle').innerText = data.title;
+      document.getElementById('probDesc').innerText = data.description;
+      document.getElementById('maxScore').innerText = data.maxScore;
+      document.getElementById('totalTests').innerText = data.totalTests;
+      setTemplate();
+    }
+
+    async function submitCode() {
+      const studentName = document.getElementById('studentName').value;
+      const language = document.getElementById('language').value;
+      const code = document.getElementById('codeEditor').value;
+      const btn = document.getElementById('submitBtn');
+      const resBox = document.getElementById('resultBox');
+
+      if (!studentName.trim()) {
+        alert('Em vui lòng nhập Họ và tên trước khi nộp bài!');
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerText = 'Đang biên dịch và chấm bài... Vui lòng chờ...';
+      resBox.style.display = 'none';
+
+      try {
+        const response = await fetch('/api/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ studentName, language, code })
+        });
+        const data = await response.json();
+
+        resBox.style.display = 'block';
+        if (data.error) {
+          resBox.className = 'result-box res-err';
+          resBox.innerHTML = `<strong>Lỗi:</strong> ${data.error}`;
+        } else {
+          resBox.className = data.score > 0 ? 'result-box res-ok' : 'result-box res-err';
+          let html = `<h3>Kết quả: ${data.score} điểm (Đúng ${data.passed}/${data.total} test)</h3>`;
+          if (data.message) {
+            html += `<pre style="white-space:pre-wrap;font-size:13px;">${data.message}</pre>`;
+          } else if (data.details) {
+            html += `<ul>${data.details.map(d => `<li>${d}</li>`).join('')}</ul>`;
+          }
+          resBox.innerHTML = html;
+        }
+      } catch (err) {
+        alert('Có lỗi kết nối máy chủ, vui lòng bấm Nộp lại!');
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'NỘP BÀI & CHẤM ĐIỂM';
+      }
+    }
+
+    loadProblem();
+  </script>
+</body>
+</html>

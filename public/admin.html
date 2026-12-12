@@ -1,0 +1,161 @@
+﻿<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản trị Giáo viên - Đề bài & Bảng điểm</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f1f5f9; margin: 0; padding: 20px; }
+    .container { max-width: 1100px; margin: auto; }
+    .card { background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); margin-bottom: 20px; }
+    h2 { margin-top: 0; color: #0f172a; }
+    input, textarea { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; margin-bottom: 10px; font-family: inherit; }
+    textarea { font-family: monospace; }
+    .tc-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; background: #f8fafc; padding: 10px; border-radius: 6px; margin-bottom: 10px; border: 1px solid #e2e8f0; }
+    button { padding: 10px 16px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    .btn-primary { background: #2563eb; color: white; }
+    .btn-success { background: #16a34a; color: white; }
+    .btn-danger { background: #dc2626; color: white; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+    th, td { border: 1px solid #cbd5e1; padding: 10px; text-align: left; }
+    th { background: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div class="container" id="loginSection">
+    <div class="card" style="max-width: 400px; margin: 60px auto;">
+      <h2>Đăng nhập Giáo viên</h2>
+      <input type="password" id="adminPass" placeholder="Nhập mật khẩu quản trị...">
+      <button class="btn-primary" style="width:100%" onclick="login()">Đăng nhập</button>
+    </div>
+  </div>
+
+  <div class="container" id="dashboard" style="display:none;">
+    <div class="card">
+      <h2>1. Cấu hình Đề bài & Bộ Test</h2>
+      <label>Tên bài kiểm tra:</label>
+      <input type="text" id="probTitle">
+      <label>Nội dung đề bài:</label>
+      <textarea id="probDesc" rows="5"></textarea>
+      <label>Thang điểm tối đa:</label>
+      <input type="number" id="maxScore" value="10">
+
+      <h3>Danh sách Bộ Test (Input / Output chuẩn)</h3>
+      <div id="testCasesList"></div>
+      <button class="btn-primary" onclick="addTestCase('', '')">+ Thêm Test Case</button>
+      <button class="btn-success" onclick="saveProblem()">Lưu Đề Bài & Bộ Test</button>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <h2 style="margin:0;">2. Bảng điểm Học sinh (<span id="subCount">0</span> bài nộp)</h2>
+        <div>
+          <button class="btn-primary" onclick="loadData()">Làm mới dữ liệu</button>
+          <button class="btn-success" onclick="exportExcel()">Xuất file Excel (.CSV)</button>
+          <button class="btn-danger" onclick="clearSubmissions()">Xóa bảng điểm (Ca mới)</button>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>STT</th>
+            <th>Họ và tên</th>
+            <th>Ngôn ngữ</th>
+            <th>Số test đúng</th>
+            <th>Điểm</th>
+            <th>Thời gian nộp</th>
+          </tr>
+        </thead>
+        <tbody id="subTable"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let password = '';
+
+    async function login() {
+      password = document.getElementById('adminPass').value;
+      const ok = await loadData();
+      if (ok) {
+        document.getElementById('loginSection').style.display = 'none';
+        document.getElementById('dashboard').style.display = 'block';
+      } else {
+        alert('Sai mật khẩu!');
+      }
+    }
+
+    async function loadData() {
+      const res = await fetch('/api/admin/data', {
+        headers: { 'x-admin-password': password }
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+
+      document.getElementById('probTitle').value = data.problem.title;
+      document.getElementById('probDesc').value = data.problem.description;
+      document.getElementById('maxScore').value = data.problem.maxScore;
+
+      const tcList = document.getElementById('testCasesList');
+      tcList.innerHTML = '';
+      data.problem.testCases.forEach(tc => addTestCase(tc.input, tc.output));
+
+      document.getElementById('subCount').innerText = data.submissions.length;
+      const tbody = document.getElementById('subTable');
+      tbody.innerHTML = data.submissions.map((s, idx) => `
+        <tr>
+          <td>${idx + 1}</td>
+          <td><strong>${s.studentName}</strong></td>
+          <td>${s.language}</td>
+          <td>${s.passed} / ${s.total}</td>
+          <td style="color:#16a34a; font-weight:bold;">${s.score}</td>
+          <td>${s.submittedAt}</td>
+        </tr>
+      `).join('');
+      return true;
+    }
+
+    function addTestCase(inp, out) {
+      const div = document.createElement('div');
+      div.className = 'tc-row';
+      div.innerHTML = `
+        <div><label>Input chuẩn:</label><textarea class="tc-in" rows="3">${inp}</textarea></div>
+        <div><label>Output chuẩn:</label><textarea class="tc-out" rows="3">${out}</textarea></div>
+        <div style="display:flex;align-items:center;"><button class="btn-danger" onclick="this.parentElement.parentElement.remove()">Xóa</button></div>
+      `;
+      document.getElementById('testCasesList').appendChild(div);
+    }
+
+    async function saveProblem() {
+      const title = document.getElementById('probTitle').value;
+      const description = document.getElementById('probDesc').value;
+      const maxScore = document.getElementById('maxScore').value;
+      const rows = document.querySelectorAll('.tc-row');
+      const testCases = Array.from(rows).map(r => ({
+        input: r.querySelector('.tc-in').value,
+        output: r.querySelector('.tc-out').value
+      }));
+
+      const res = await fetch('/api/admin/problem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-password': password },
+        body: JSON.stringify({ title, description, maxScore, testCases })
+      });
+      if (res.ok) alert('Đã lưu đề bài và bộ test thành công!');
+    }
+
+    function exportExcel() {
+      window.location.href = `/api/admin/export?pass=${encodeURIComponent(password)}`;
+    }
+
+    async function clearSubmissions() {
+      if (!confirm('Bạn có chắc muốn xóa toàn bộ danh sách điểm hiện tại để chuẩn bị cho tiết học mới? (Nhớ xuất Excel trước khi xóa!)')) return;
+      await fetch('/api/admin/submissions', {
+        method: 'DELETE',
+        headers: { 'x-admin-password': password }
+      });
+      loadData();
+    }
+  </script>
+</body>
+</html>

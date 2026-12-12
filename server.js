@@ -9,7 +9,9 @@ const DATA_FILE = path.join(__dirname, 'data.json');
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static('public'));
-
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
 // Khởi tạo dữ liệu mẫu ban đầu nếu chưa có file data.json
 let db = {
   problem: {

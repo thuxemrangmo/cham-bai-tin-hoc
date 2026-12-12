@@ -55,7 +55,7 @@ function normalizeOutput(str) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let cachedCompilers = null;
 
-async function resolveWandboxCompiler(language) {
+async function resolveWandboxCompiler(language, excludeNames = []) {
   if (!cachedCompilers) {
     const res = await fetch('https://wandbox.org/api/list.json', {
       signal: AbortSignal.timeout(10000)
@@ -65,19 +65,33 @@ async function resolveWandboxCompiler(language) {
   }
 
   const list = Array.isArray(cachedCompilers) ? cachedCompilers : [];
+  const excluded = new Set(excludeNames);
   const isCpp = language === 'cpp';
 
-  const match = list.find((item) => {
+  const candidates = list.filter((item) => {
+    const name = String(item.name || '');
+    if (!name || excluded.has(name)) return false;
     const lang = String(item.language || '').toLowerCase();
-    const name = String(item.name || '').toLowerCase();
+    const lower = name.toLowerCase();
+
     if (isCpp) {
-      return (lang === 'c++' || lang === 'cpp') && (name.includes('gcc') || name.includes('head'));
+      return (lang === 'c++' || lang === 'cpp') && lower.includes('gcc');
     }
-    return lang.includes('python') && name.includes('cpython');
+    return lang.includes('python') && lower.includes('cpython');
   });
 
-  if (match?.name) return match.name;
-  return isCpp ? 'gcc-head' : 'cpython-3.13.0';
+  candidates.sort((a, b) => {
+    const score = (n) => {
+      const s = String(n).toLowerCase();
+      let p = 0;
+      if (s.includes('head') || s.includes('pp') || s.includes('git')) p += 10;
+      if (s.includes('cpython')) p -= 5;
+      return p;
+    };
+    return score(a.name) - score(b.name);
+  });
+
+  return candidates[0]?.name || (isCpp ? 'gcc-head' : 'cpython-3.13.0');
 }
 
 async function runCodeOnPiston(language, code, stdin) {
@@ -110,7 +124,10 @@ async function runCodeOnPiston(language, code, stdin) {
         const compileFailed = Boolean(
           data.compiler_error && !data.program_output && !data.program_message
         );
-
+    const stderrAll = String(data.program_error || '');
+        if (stderrAll.includes('catatonit:2') || stderrAll.includes('No such file or directory')) {
+          cachedCompilers = null;
+        }
         return {
           compile: compileFailed
             ? { code: 1, stderr: data.compiler_error, output: data.compiler_message || '' }

@@ -52,57 +52,56 @@ function normalizeOutput(str) {
 }
 
 // Hàm gọi Piston API (hỗ trợ biến môi trường PISTON_URL, thử lại & fallback endpoint)
-const PISTON_ENDPOINTS = [
-  process.env.PISTON_URL,
-  'https://emkc.org/api/v2/piston/execute'
-].filter(Boolean);
-
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function runCodeOnPiston(language, code, stdin) {
-  const langConfig = language === 'cpp'
-    ? { language: 'c++', version: '*', files: [{ name: 'main.cpp', content: code }] }
-    : { language: 'python', version: '*', files: [{ name: 'main.py', content: code }] };
-
+  const compiler = language === 'cpp' ? 'gcc-head' : 'cpython-3.12.7-pp';
   const payload = JSON.stringify({
-    ...langConfig,
+    compiler,
+    code,
     stdin,
-    run_timeout: 3000
+    save: false
   });
 
   let lastError = new Error('Máy chủ biên dịch đang bận, vui lòng thử lại sau vài giây.');
 
-  for (const endpoint of PISTON_ENDPOINTS) {
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: payload,
-          signal: AbortSignal.timeout(15000)
-        });
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const response = await fetch('https://wandbox.org/api/compile.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        signal: AbortSignal.timeout(15000)
+      });
 
-        const rawText = await response.text();
-        if (response.ok) {
-          return JSON.parse(rawText);
-        }
-
-        lastError = new Error(`Piston ${response.status} tại ${endpoint}: ${rawText.slice(0, 200)}`);
+      const rawText = await response.text();
+      if (!response.ok) {
+        lastError = new Error(`Wandbox ${response.status}: ${rawText.slice(0, 200)}`);
         console.error(lastError.message);
+        if (response.status !== 429 && response.status < 500) break;
+      } else {
+        const data = JSON.parse(rawText);
+        const compileFailed = Boolean(
+          data.compiler_error && !data.program_output && !data.program_message
+        );
 
-        // Không retry tiếp với lỗi cấu hình/client cố định (trừ 429)
-        if (response.status !== 429 && response.status < 500) {
-          break;
-        }
-      } catch (err) {
-        lastError = new Error(`Piston lỗi mạng tại ${endpoint}: ${err.message}`);
-        console.error(lastError.message);
+        return {
+          compile: compileFailed
+            ? { code: 1, stderr: data.compiler_error, output: data.compiler_message || '' }
+            : { code: 0 },
+          run: {
+            code: Number(data.status ?? 0),
+            stdout: data.program_output || '',
+            stderr: data.program_error || ''
+          }
+        };
       }
-
-      if (attempt < 3) {
-        await sleep(700 * attempt);
-      }
+    } catch (err) {
+      lastError = new Error(`Wandbox lỗi mạng: ${err.message}`);
+      console.error(lastError.message);
     }
+
+    if (attempt < 2) await sleep(800);
   }
 
   throw lastError;

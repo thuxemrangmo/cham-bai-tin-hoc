@@ -51,28 +51,62 @@ function normalizeOutput(str) {
     .trim();
 }
 
-// Hàm gọi Piston API để chạy code C++ hoặc Python
+// Hàm gọi Piston API (hỗ trợ biến môi trường PISTON_URL, thử lại & fallback endpoint)
+const PISTON_ENDPOINTS = [
+  process.env.PISTON_URL,
+  'https://emkc.org/api/v2/piston/execute'
+].filter(Boolean);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function runCodeOnPiston(language, code, stdin) {
   const langConfig = language === 'cpp'
-    ? { language: 'c++', version: '10.2.0', files: [{ name: 'main.cpp', content: code }] }
-    : { language: 'python', version: '3.10.0', files: [{ name: 'main.py', content: code }] };
+    ? { language: 'c++', version: '*', files: [{ name: 'main.cpp', content: code }] }
+    : { language: 'python', version: '*', files: [{ name: 'main.py', content: code }] };
 
-  const response = await fetch('https://emkc.org/api/v2/piston/execute', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...langConfig,
-      stdin: stdin,
-      run_timeout: 3000 // Giới hạn chạy 3 giây
-    })
+  const payload = JSON.stringify({
+    ...langConfig,
+    stdin,
+    run_timeout: 3000
   });
 
-  if (!response.ok) {
-    throw new Error('Máy chủ biên dịch đang bận, vui lòng thử lại sau vài giây.');
-  }
-  return await response.json();
-}
+  let lastError = new Error('Máy chủ biên dịch đang bận, vui lòng thử lại sau vài giây.');
 
+  for (const endpoint of PISTON_ENDPOINTS) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+          signal: AbortSignal.timeout(15000)
+        });
+
+        const rawText = await response.text();
+        if (response.ok) {
+          return JSON.parse(rawText);
+        }
+
+        lastError = new Error(`Piston ${response.status} tại ${endpoint}: ${rawText.slice(0, 200)}`);
+        console.error(lastError.message);
+
+        // Không retry tiếp với lỗi cấu hình/client cố định (trừ 429)
+        if (response.status !== 429 && response.status < 500) {
+          break;
+        }
+      } catch (err) {
+        lastError = new Error(`Piston lỗi mạng tại ${endpoint}: ${err.message}`);
+        console.error(lastError.message);
+      }
+
+      if (attempt < 3) {
+        await sleep(700 * attempt);
+      }
+    }
+  }
+
+  throw lastError;
+}
 // API lấy đề bài cho học sinh (ẩn bộ test)
 app.get('/api/problem', (req, res) => {
   res.json({
@@ -159,7 +193,8 @@ app.post('/api/submit', async (req, res) => {
       details
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('SUBMIT_ERROR:', err);
+    res.status(500).json({ error: 'Máy chủ biên dịch đang bận, vui lòng thử lại sau vài giây.' });
   }
 });
 
